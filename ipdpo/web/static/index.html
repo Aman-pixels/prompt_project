@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CAT — Prompt Engineering Workbench (IPDPO)</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Minimal Top Navigation -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <!-- Minimal geometric pixel cat mark -->
+          <svg class="brand-mark" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <rect x="3" y="3" width="3" height="3"/>
+            <rect x="18" y="3" width="3" height="3"/>
+            <rect x="3" y="6" width="6" height="3"/>
+            <rect x="15" y="6" width="6" height="3"/>
+            <rect x="3" y="9" width="18" height="9"/>
+            <rect x="6" y="12" width="3" height="3" fill="#F2F2EE"/>
+            <rect x="15" y="12" width="3" height="3" fill="#F2F2EE"/>
+            <rect x="10.5" y="15" width="3" height="1.5" fill="#F2F2EE"/>
+            <rect x="6" y="18" width="12" height="3"/>
+          </svg>
+          <span class="brand-name">CAT</span>
+          <span class="brand-divider">/</span>
+          <span class="brand-sub">Prompt Workbench</span>
+        </div>
+
+        <nav class="nav-menu" aria-label="Primary">
+          <button class="nav-item active" data-tab="overview">01 Overview</button>
+          <button class="nav-item" data-tab="workbench">02 Workbench</button>
+          <button class="nav-item" data-tab="context">03 Context</button>
+          <button class="nav-item" data-tab="rag">04 RAG Index</button>
+          <button class="nav-item" data-tab="history">05 History</button>
+        </nav>
+
+        <div class="topbar-controls">
+          <span id="geminiStatusBadge" class="status-pill status-offline">Local Mode</span>
+          <span class="version-tag" id="appVersionTag">v1.0.0</span>
+        </div>
+      </div>
+
+      <!-- Sub-header Project Bar -->
+      <div class="project-bar">
+        <div class="project-bar-inner">
+          <div class="project-bar-left">
+            <label for="activeProjectSelect" class="mono-label">PROJECT</label>
+            <select id="activeProjectSelect" class="select-input"></select>
+            <button id="btnNewProject" class="btn btn-secondary btn-sm">+ New</button>
+            <button id="btnSeedDemo" class="btn btn-secondary btn-sm" title="Load sample FinTrack project">Load Demo</button>
+          </div>
+          <div class="project-bar-right">
+            <span class="mono-label">RUBRIC: <code>0.25C + 0.25K + 0.20S + 0.15R + 0.15O</code></span>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Workspace -->
+    <main class="content-area">
+      <!-- 01. OVERVIEW & ANALYTICS -->
+      <section id="tab-overview" class="tab-panel active">
+        <div class="section-header">
+          <div>
+            <h1>OVERVIEW &amp; ANALYTICS</h1>
+            <p class="subtitle">Local SQLite &amp; Pandas telemetry across your prompt engineering sessions.</p>
+          </div>
+          <button id="btnRefreshAnalytics" class="btn btn-secondary btn-sm">Refresh</button>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi-card">
+            <div class="kpi-label">Active Project Prompts</div>
+            <div class="kpi-value" id="kpiProjectPrompts">0</div>
+            <div class="kpi-meta" id="kpiProjectVersions">0 immutable versions</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Project Avg Score</div>
+            <div class="kpi-value" id="kpiProjectAvgScore">0.0</div>
+            <div class="kpi-meta">Heuristic Rubric / 100</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Total Projects</div>
+            <div class="kpi-value" id="kpiGlobalProjects">0</div>
+            <div class="kpi-meta" id="kpiGlobalPrompts">0 total prompts</div>
+          </div>
+          <div class="kpi-card">
+            <div class="kpi-label">Global Avg Score</div>
+            <div class="kpi-value" id="kpiGlobalAvgScore">0.0</div>
+            <div class="kpi-meta" id="kpiGlobalVersions">0 versions preserved</div>
+          </div>
+        </div>
+
+        <div class="two-col-grid">
+          <div class="card">
+            <h3>Task Category Distribution</h3>
+            <div id="taskDistributionChart" class="chart-list">
+              <p class="empty-state">No prompts generated yet for this project.</p>
+            </div>
+          </div>
+          <div class="card">
+            <h3>Generation Methods</h3>
+            <div id="methodDistributionChart" class="chart-list">
+              <p class="empty-state">No prompt versions saved yet.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Workbench Pipeline</h3>
+          <div class="workflow-steps">
+            <div class="wf-step"><span class="step-num">01</span><strong>Project</strong><small>Select or create a project profile.</small></div>
+            <div class="wf-step"><span class="step-num">02</span><strong>Context</strong><small>Store 10 structured context categories.</small></div>
+            <div class="wf-step"><span class="step-num">03</span><strong>Index</strong><small>Ingest code &amp; docs into FTS5 + ChromaDB.</small></div>
+            <div class="wf-step"><span class="step-num">04</span><strong>Synthesize</strong><small>Render Jinja2 prompt &amp; score rubric.</small></div>
+            <div class="wf-step"><span class="step-num">05</span><strong>Version</strong><small>Compare v1 vs v2 diffs &amp; export.</small></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 02. PROMPT WORKBENCH -->
+      <section id="tab-workbench" class="tab-panel">
+        <div class="section-header">
+          <div>
+            <h1>PROMPT WORKBENCH</h1>
+            <p class="subtitle">Assemble task-specific prompts, filter context, inject RAG snippets, and evaluate structure.</p>
+          </div>
+        </div>
+
+        <div class="workbench-grid">
+          <!-- Left: Inputs -->
+          <div class="card workbench-inputs">
+            <div class="form-group">
+              <label for="wbTaskType">Development Stage</label>
+              <select id="wbTaskType" class="select-input full-width">
+                <option value="requirements_analysis">Requirements Analysis</option>
+                <option value="system_architecture">System Architecture</option>
+                <option value="database_design">Database Design</option>
+                <option value="code_generation" selected>Code Generation</option>
+                <option value="debugging">Debugging</option>
+                <option value="testing">Testing</option>
+                <option value="documentation">Documentation</option>
+                <option value="code_review">Code Review</option>
+              </select>
+            </div>
+
+            <div class="relevance-box">
+              <div class="relevance-header">
+                <span>Context Matrix <small>(click to toggle)</small></span>
+                <div class="relevance-actions">
+                  <button type="button" id="btnToggleCtxAll" class="btn-link">All</button>
+                  <span>/</span>
+                  <button type="button" id="btnToggleCtxNone" class="btn-link">None</button>
+                  <span id="wbMissingBadge" class="badge badge-ok">Ready</span>
+                </div>
+              </div>
+              <div id="wbRelevantPills" class="pill-container"></div>
+            </div>
+
+            <div class="form-group">
+              <label for="wbTitle">Session Title</label>
+              <input type="text" id="wbTitle" class="text-input" placeholder="e.g., Monochromatic Navbar Alignment" />
+            </div>
+
+            <div class="form-group">
+              <label for="wbDescription">Task Description</label>
+              <textarea id="wbDescription" class="textarea-input" rows="4" placeholder="Describe the concrete engineering task, target component, or defect..."></textarea>
+            </div>
+
+            <div class="form-group">
+              <label for="wbSupplementary">Supplementary Input (Optional)</label>
+              <textarea id="wbSupplementary" class="textarea-input code-font" rows="3" placeholder="Paste stack traces, CSS rules, schemas, or code snippets..."></textarea>
+            </div>
+
+            <div class="rag-toggle-box">
+              <label class="checkbox-label">
+                <input type="checkbox" id="wbUseRag" />
+                <span><strong>Hybrid RAG</strong> (FTS5 + ChromaDB)</span>
+              </label>
+              <div class="rag-topk">
+                <label for="wbRagLimit">Top-K</label>
+                <input type="number" id="wbRagLimit" min="1" max="10" value="3" class="number-input" />
+              </div>
+            </div>
+
+            <button id="btnGeneratePrompt" class="btn btn-primary full-width">Generate &amp; Evaluate</button>
+          </div>
+
+          <!-- Right: Output & Evaluation -->
+          <div class="workbench-outputs">
+            <div class="card eval-card">
+              <div class="eval-header">
+                <div>
+                  <h3>Quality Evaluation</h3>
+                  <p class="eval-disclaimer">Heuristic structural completeness score (not a guarantee of external LLM output).</p>
+                </div>
+                <div class="score-circle" id="wbOverallScore">--</div>
+              </div>
+
+              <div class="dimensions-grid" id="wbDimensionsGrid">
+                <div class="dim-row"><span>Clarity (25%)</span><div class="progress-bar"><div class="progress-fill" id="bar-c" style="width:0%"></div></div><strong id="val-c">--</strong></div>
+                <div class="dim-row"><span>Context (25%)</span><div class="progress-bar"><div class="progress-fill" id="bar-k" style="width:0%"></div></div><strong id="val-k">--</strong></div>
+                <div class="dim-row"><span>Specificity (20%)</span><div class="progress-bar"><div class="progress-fill" id="bar-s" style="width:0%"></div></div><strong id="val-s">--</strong></div>
+                <div class="dim-row"><span>Constraints (15%)</span><div class="progress-bar"><div class="progress-fill" id="bar-r" style="width:0%"></div></div><strong id="val-r">--</strong></div>
+                <div class="dim-row"><span>Output Spec (15%)</span><div class="progress-bar"><div class="progress-fill" id="bar-o" style="width:0%"></div></div><strong id="val-o">--</strong></div>
+              </div>
+
+              <div id="wbRecommendationsBox" class="recommendations-box hidden"></div>
+            </div>
+
+            <div class="card prompt-draft-card">
+              <div class="draft-header">
+                <div class="draft-title-group">
+                  <h3>Prompt Draft</h3>
+                  <span id="wbMethodBadge" class="badge badge-neutral">Idle</span>
+                  <span id="wbSavedPromptBadge" class="badge badge-ok hidden"></span>
+                </div>
+                <div class="draft-actions">
+                  <button id="btnRefineGemini" class="btn btn-secondary btn-sm" disabled>Refine (Gemini)</button>
+                  <button id="btnReEvaluate" class="btn btn-secondary btn-sm" disabled>Re-Score</button>
+                  <button id="btnCopyPrompt" class="btn btn-secondary btn-sm" disabled>Copy</button>
+                </div>
+              </div>
+
+              <textarea id="wbPromptOutput" class="textarea-input code-font prompt-editor" rows="16" placeholder="Generated prompt will appear here..."></textarea>
+
+              <div class="draft-footer">
+                <div class="save-controls">
+                  <button id="btnSaveVersion" class="btn btn-primary" disabled>Approve &amp; Save Version</button>
+                </div>
+                <div class="export-controls">
+                  <button class="btn btn-secondary btn-sm export-btn" data-fmt="md" disabled>.MD</button>
+                  <button class="btn btn-secondary btn-sm export-btn" data-fmt="txt" disabled>.TXT</button>
+                  <button class="btn btn-secondary btn-sm export-btn" data-fmt="json" disabled>.JSON</button>
+                </div>
+              </div>
+            </div>
+
+            <div id="wbRagHitsCard" class="card hidden">
+              <h3>Retrieved RAG Snippets</h3>
+              <div id="wbRagHitsList" class="rag-hits-list"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 03. PROJECT & CONTEXT -->
+      <section id="tab-context" class="tab-panel">
+        <div class="section-header">
+          <div>
+            <h1>PROJECT &amp; CONTEXT</h1>
+            <p class="subtitle">Persistent project memory across 10 software engineering categories.</p>
+          </div>
+          <div class="completeness-pill" id="ctxCompletenessPill">0 / 10 Set</div>
+        </div>
+
+        <div class="two-col-grid context-layout">
+          <div class="card">
+            <h3>Projects</h3>
+            <div id="projectListContainer" class="project-list"></div>
+          </div>
+
+          <div class="card">
+            <h3>Context Categories</h3>
+            <div id="contextCategoriesContainer" class="context-cards"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 04. RAG KNOWLEDGE BASE -->
+      <section id="tab-rag" class="tab-panel">
+        <div class="section-header">
+          <div>
+            <h1>RAG KNOWLEDGE BASE</h1>
+            <p class="subtitle">Local hybrid indexing via SQLite FTS5 (BM25) and ChromaDB vector store.</p>
+          </div>
+          <button id="btnClearRag" class="btn btn-danger btn-sm">Clear Index</button>
+        </div>
+
+        <div class="two-col-grid">
+          <div class="card">
+            <h3>Index Directory or File</h3>
+            <p class="help-text">Recursively chunks code &amp; markdown while skipping <code>.git</code> and virtual environments.</p>
+            <div class="form-group">
+              <label for="ragIndexPath">Local Path</label>
+              <input type="text" id="ragIndexPath" class="text-input" value="./ipdpo" />
+            </div>
+            <button id="btnRagIndex" class="btn btn-primary">Index Path</button>
+            <div id="ragIndexResult" class="result-banner hidden"></div>
+          </div>
+
+          <div class="card">
+            <h3>Hybrid Search</h3>
+            <p class="help-text">Queries both SQLite FTS5 and ChromaDB and deduplicates top matches.</p>
+            <div class="form-group">
+              <label for="ragQueryInput">Query</label>
+              <input type="text" id="ragQueryInput" class="text-input" placeholder="e.g., how is quality score calculated?" />
+            </div>
+            <button id="btnRagQuery" class="btn btn-primary">Search</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>Retrieved Chunks</h3>
+          <div id="ragQueryResults" class="rag-hits-list">
+            <p class="empty-state">Run a search query above to inspect matching chunks.</p>
+          </div>
+        </div>
+      </section>
+
+      <!-- 05. HISTORY & VERSION DIFF -->
+      <section id="tab-history" class="tab-panel">
+        <div class="section-header">
+          <div>
+            <h1>HISTORY &amp; VERSION DIFF</h1>
+            <p class="subtitle">Immutable prompt version history, line-by-line diffs, and exports.</p>
+          </div>
+          <button id="btnRefreshHistory" class="btn btn-secondary btn-sm">Refresh</button>
+        </div>
+
+        <div class="two-col-grid history-layout">
+          <div class="card">
+            <h3>Saved Prompts</h3>
+            <div id="historyPromptList" class="history-list">
+              <p class="empty-state">No saved prompts yet.</p>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="diff-header">
+              <h3 id="historySelectedTitle">Select a prompt to inspect versions</h3>
+              <div id="historyDiffControls" class="diff-controls hidden">
+                <select id="diffV1" class="select-input btn-sm"></select>
+                <span>vs</span>
+                <select id="diffV2" class="select-input btn-sm"></select>
+                <button id="btnRunDiff" class="btn btn-primary btn-sm">Compare</button>
+              </div>
+            </div>
+            <div id="historyVersionsTable"></div>
+            <pre id="historyDiffViewer" class="diff-viewer hidden"></pre>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- New Project Modal -->
+  <div id="modalNewProject" class="modal hidden">
+    <div class="modal-backdrop"></div>
+    <div class="modal-card">
+      <h3>Create Project</h3>
+      <div class="form-group">
+        <label for="newProjName">Project Name</label>
+        <input type="text" id="newProjName" class="text-input" placeholder="e.g., EcommerceUI" />
+      </div>
+      <div class="form-group">
+        <label for="newProjDesc">Description</label>
+        <textarea id="newProjDesc" class="textarea-input" rows="3" placeholder="Brief summary of the software project..."></textarea>
+      </div>
+      <div class="modal-actions">
+        <button id="btnCancelNewProj" class="btn btn-secondary">Cancel</button>
+        <button id="btnConfirmNewProj" class="btn btn-primary">Create</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toastContainer" class="toast-container"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

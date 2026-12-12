@@ -61,6 +61,7 @@ def main_callback(
             f"[dim]A prompt engineering workbench for structured software development lifecycles.[/dim]\n\n"
             f"{active_info}\n\n"
             f"[bold]Quick Navigation:[/bold]\n"
+            f"  • [cyan]ipdpo ui[/cyan]        - Launch the interactive Web Dashboard UI\n"
             f"  • [cyan]ipdpo project[/cyan]   - Manage projects (create, list, select, archive)\n"
             f"  • [cyan]ipdpo context[/cyan]   - Manage persistent project context categories\n"
             f"  • [cyan]ipdpo rag[/cyan]       - Index & query project source code & documentation\n"
@@ -71,6 +72,27 @@ def main_callback(
             f"Type [bold]ipdpo --help[/bold] or [bold]ipdpo <command> --help[/bold] for detailed command options."
         )
         console.print(Panel(welcome_banner, border_style="cyan"))
+
+
+@app.command("ui")
+def launch_ui(
+    host: str = typer.Option("127.0.0.1", "--host", "-h", help="Host address to bind"),
+    port: int = typer.Option(8000, "--port", "-p", help="Port number"),
+    no_browser: bool = typer.Option(False, "--no-browser", help="Do not open browser automatically"),
+):
+    """Launch the IPDPO Web Dashboard UI for interactive demos and prompt engineering."""
+    import threading
+    import webbrowser
+    import uvicorn
+
+    url = f"http://{host}:{port}"
+    console.print(f"[bold cyan]Starting IPDPO Web Dashboard at[/bold cyan] [bold green]{url}[/bold green]")
+    console.print("[dim]Press Ctrl+C to stop the server.[/dim]")
+
+    if not no_browser:
+        threading.Timer(1.2, lambda: webbrowser.open(url)).start()
+
+    uvicorn.run("ipdpo.web.api:app", host=host, port=port, log_level="warning")
 
 
 if __name__ == "__main__":

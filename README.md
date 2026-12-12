@@ -129,7 +129,13 @@ cp .env.example .env
 
 ## 5. Usage Guide & Workflows
 
-### 5.1 Project Management
+### 5.1 Web Dashboard UI (Recommended for Demos)
+```bash
+# Launch the interactive Web Dashboard UI on http://127.0.0.1:8000
+python -m ipdpo.main ui
+```
+
+### 5.2 Project Management
 ```bash
 # Display dashboard
 python -m ipdpo.main

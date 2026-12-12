@@ -22,6 +22,10 @@ python-dotenv>=1.0.1
 # Optional Clipboard integration
 pyperclip>=1.8.2
 
+# Web Dashboard UI
+fastapi>=0.115.0
+uvicorn>=0.30.0
+
 # Testing Framework
 pytest>=8.0.0
 pytest-mock>=3.14.0

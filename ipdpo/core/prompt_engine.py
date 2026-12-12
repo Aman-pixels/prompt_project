@@ -19,6 +19,19 @@ class PromptEngine:
             lstrip_blocks=True,
         )
 
+    @staticmethod
+    def detect_task_domain(task_description: str, supplementary_input: str = "") -> str:
+        """Infer a lightweight domain hint from the user's task text."""
+        combined = f"{task_description} {supplementary_input}".lower()
+        ui_keywords = (
+            "ui", "ux", "frontend", "css", "html", "navbar", "nav bar", "dashboard",
+            "button", "layout", "theme", "monochromatic", "color", "react", "tailwind",
+            "responsive", "alignment", "page", "component", "website", "design system"
+        )
+        if any(kw in combined for kw in ui_keywords):
+            return "frontend_ui"
+        return "general"
+
     def render_prompt(
         self,
         task_type: TaskType,
@@ -46,8 +59,11 @@ class PromptEngine:
             existing_overview = enriched_context.get("overview") or ""
             enriched_context["overview"] = f"{existing_overview}\n{rag_header}{rag_body}".strip()
 
+        task_domain = self.detect_task_domain(task_description, supplementary_input or "")
+
         rendered = template.render(
             task_type=task_type.value,
+            task_domain=task_domain,
             task_description=task_description.strip(),
             context=enriched_context,
             supplementary_input=supplementary_input.strip() if supplementary_input else "",
