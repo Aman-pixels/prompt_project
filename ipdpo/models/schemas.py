@@ -60,6 +60,35 @@ class GenerationMethod(str, Enum):
     USER_EDITED = "user_edited"
 
 
+class PromptTechnique(str, Enum):
+    ZERO_SHOT = "zero_shot"
+    FEW_SHOT = "few_shot"
+    ROLE_BASED = "role_based"
+    STRUCTURED = "structured"
+    TASK_DECOMPOSITION = "task_decomposition"
+    CONTEXT_AUGMENTED = "context_augmented"
+    PROMPT_CHAINING = "prompt_chaining"
+    CRITIQUE_REFINEMENT = "critique_refinement"
+
+
+class FewShotExample(BaseModel):
+    input: str
+    output: str
+
+
+class TaskDetectionResult(BaseModel):
+    task_type: TaskType
+    confidence: float = Field(ge=0.0, le=1.0)
+    method: str = "keyword"
+    reason: str
+    matched_keywords: List[str] = Field(default_factory=list)
+
+
+class TechniqueRecommendation(BaseModel):
+    recommended_techniques: List[PromptTechnique]
+    explanation: str
+
+
 # Domain Models
 
 class ProjectModel(BaseModel):

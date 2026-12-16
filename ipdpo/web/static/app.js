@@ -375,9 +375,88 @@ function setWorkbenchButtonsEnabled(enabled, isSaved = false) {
   document.getElementById("btnReEvaluate").disabled = !enabled;
   document.getElementById("btnCopyPrompt").disabled = !enabled;
   document.getElementById("btnSaveVersion").disabled = !enabled;
+  document.getElementById("btnOpenPlayground").disabled = !enabled;
+  document.getElementById("btnOpenCompare").disabled = !enabled;
   document.querySelectorAll(".export-btn").forEach((b) => {
     b.disabled = !isSaved;
   });
+}
+
+function getSelectedTechniques() {
+  return Array.from(document.querySelectorAll(".tech-check:checked")).map((el) => el.value);
+}
+
+function getFewShotExamples() {
+  return Array.from(document.querySelectorAll(".fewshot-item"))
+    .map((item) => ({
+      input: item.querySelector(".fs-input").value.trim(),
+      output: item.querySelector(".fs-output").value.trim(),
+    }))
+    .filter((ex) => ex.input || ex.output);
+}
+
+function addFewShotRow(inputVal = "", outputVal = "") {
+  const list = document.getElementById("wbFewShotList");
+  const div = document.createElement("div");
+  div.className = "fewshot-item";
+  div.innerHTML = `
+    <input type="text" class="text-input fs-input" placeholder="Example Input (e.g., POST /login with valid credentials)" value="${escapeHtml(inputVal)}" />
+    <input type="text" class="text-input fs-output" placeholder="Expected Output (e.g., 200 OK with JWT access_token)" value="${escapeHtml(outputVal)}" />
+    <button type="button" class="btn btn-secondary btn-sm" onclick="this.parentElement.remove()">Remove</button>
+  `;
+  list.appendChild(div);
+}
+
+async function detectTaskStage() {
+  const desc = document.getElementById("wbDescription").value.trim();
+  if (!desc) {
+    showToast("Enter a task description first.", "error");
+    return;
+  }
+  const useGemini = document.getElementById("wbDetectGemini").checked;
+  try {
+    const data = await api("/api/tasks/detect", {
+      method: "POST",
+      body: JSON.stringify({ task_description: desc, use_gemini_fallback: useGemini }),
+    });
+    const det = data.detection;
+    document.getElementById("wbTaskType").value = det.task_type;
+    state.excludedCategories.clear();
+    await refreshRelevanceMatrix();
+
+    const ind = document.getElementById("wbDetectIndicator");
+    ind.classList.remove("hidden");
+    ind.textContent = `Detected: ${det.task_type} (${det.method}, ${Math.round(det.confidence * 100)}% conf) — ${det.reason}`;
+    showToast(`Detected stage: ${det.task_type}`, "success");
+  } catch (err) {
+    showToast(err.message, "error");
+  }
+}
+
+async function recommendTechniques() {
+  const taskType = document.getElementById("wbTaskType").value;
+  const desc = document.getElementById("wbDescription").value.trim();
+  const hasExamples = getFewShotExamples().length > 0;
+  try {
+    const data = await api("/api/tasks/recommend-techniques", {
+      method: "POST",
+      body: JSON.stringify({ task_type: taskType, task_description: desc, has_examples: hasExamples }),
+    });
+    const rec = data.recommendation;
+    document.querySelectorAll(".tech-check").forEach((cb) => {
+      cb.checked = rec.recommended_techniques.includes(cb.value);
+    });
+    document.getElementById("wbFewShotBox").classList.toggle(
+      "hidden",
+      !document.getElementById("techFewShotCheck").checked
+    );
+    const reasonEl = document.getElementById("wbTechniqueReason");
+    reasonEl.classList.remove("hidden");
+    reasonEl.textContent = `Recommended: ${rec.recommended_techniques.join(", ")} — ${rec.explanation}`;
+    showToast("Applied recommended techniques", "info");
+  } catch (err) {
+    showToast(err.message, "error");
+  }
 }
 
 async function generatePrompt() {
@@ -404,6 +483,8 @@ async function generatePrompt() {
 
   try {
     const includedCategories = state.expectedCategories.filter((c) => !state.excludedCategories.has(c));
+    const techniques = getSelectedTechniques();
+    const fewShotExamples = getFewShotExamples();
     const data = await api("/api/prompts/preview", {
       method: "POST",
       body: JSON.stringify({
@@ -414,8 +495,12 @@ async function generatePrompt() {
         use_rag: useRag,
         rag_limit: ragLimit,
         included_categories: includedCategories,
+        techniques: techniques,
+        few_shot_examples: fewShotExamples,
       }),
     });
+
+    document.getElementById("wbAnalysisCard").classList.add("hidden");
 
     state.currentPromptId = null;
     state.currentMethod = "local_template";
@@ -431,11 +516,18 @@ async function generatePrompt() {
     renderEvaluation(data.evaluation);
     setWorkbenchButtonsEnabled(true, false);
 
+    // Run Requirement Validation automatically
+    await validateCurrentPrompt(data.prompt_content);
+    document.getElementById("wbCandidatesCard").classList.add("hidden");
+
     // RAG Hits display
     const ragCard = document.getElementById("wbRagHitsCard");
     const ragList = document.getElementById("wbRagHitsList");
     if (data.rag_hits && data.rag_hits.length) {
       ragCard.classList.remove("hidden");
+      document.getElementById("wbTokenReductionBadge").textContent = "RAG Active";
+      document.getElementById("wbRagNotices").textContent =
+        "Ranking scores are uncalibrated retrieval scores. Retrieved documents are treated as untrusted data.";
       ragList.innerHTML = renderRagHitCards(data.rag_hits);
     } else {
       ragCard.classList.add("hidden");
@@ -481,12 +573,22 @@ async function refineWithGemini() {
     state.currentLatencyMs = data.latency_ms;
     state.currentRefinementNotes = {
       weaknesses: data.weaknesses_identified,
-      improvements: data.improvements_made,
+      improvements: data.suggested_improvements || data.improvements_made,
+      explanation: data.explanation_of_changes,
     };
 
     document.getElementById("wbMethodBadge").textContent = `Gemini Refined (${data.latency_ms}ms)`;
     document.getElementById("wbMethodBadge").className = "badge badge-ok";
     renderEvaluation(data.evaluation);
+
+    const analysisCard = document.getElementById("wbAnalysisCard");
+    const analysisBody = document.getElementById("wbAnalysisBody");
+    analysisCard.classList.remove("hidden");
+    analysisBody.innerHTML = `
+      ${data.weaknesses_identified?.length ? `<div><strong>Weaknesses Identified:</strong><ul>${data.weaknesses_identified.map((w) => `<li>${escapeHtml(w)}</li>`).join("")}</ul></div>` : ""}
+      ${(data.suggested_improvements || data.improvements_made)?.length ? `<div><strong>Improvements Applied:</strong><ul>${(data.suggested_improvements || data.improvements_made).map((i) => `<li>${escapeHtml(i)}</li>`).join("")}</ul></div>` : ""}
+      ${data.explanation_of_changes ? `<div><strong>Explanation:</strong> ${escapeHtml(data.explanation_of_changes)}</div>` : ""}
+    `;
     showToast("Refined with Gemini!", "success");
   } catch (err) {
     showToast(err.message, "error");
@@ -731,6 +833,166 @@ async function runVersionDiff() {
     .join("");
 }
 
+// --- Playground & Comparison ---
+
+function formatTokenBadge(exec) {
+  if (!exec) return "Tokens: N/A";
+  if (exec.total_tokens !== null && exec.total_tokens !== undefined) {
+    return `Tokens: ${exec.total_tokens} (${exec.prompt_tokens ?? "?"} in / ${exec.completion_tokens ?? "?"} out)`;
+  }
+  return "Tokens: N/A (not returned)";
+}
+
+async function executePlayground() {
+  const promptText = document.getElementById("pgPromptInput").value.trim();
+  const confirmSend = document.getElementById("pgConfirmSend").checked;
+  const temp = parseFloat(document.getElementById("pgTemp").value || "0.2");
+  const errBanner = document.getElementById("pgErrorBanner");
+  errBanner.classList.add("hidden");
+
+  if (!promptText) {
+    showToast("Enter a prompt to execute.", "error");
+    return;
+  }
+  if (!confirmSend) {
+    errBanner.textContent = "Please check the confirmation box before sending project context to Gemini.";
+    errBanner.classList.remove("hidden");
+    return;
+  }
+
+  const btn = document.getElementById("btnExecutePlayground");
+  btn.disabled = true;
+  btn.textContent = "Executing...";
+  document.getElementById("pgResponseOutput").textContent = "Waiting for Gemini response...";
+
+  try {
+    const res = await api("/api/playground/execute", {
+      method: "POST",
+      body: JSON.stringify({ prompt_content: promptText, temperature: temp, confirm_send: true }),
+    });
+    document.getElementById("pgMetaBar").innerHTML = `
+      <span class="badge badge-neutral">Model: ${escapeHtml(res.model_name || "--")}</span>
+      <span class="badge badge-neutral">Latency: ${res.execution_time_ms} ms</span>
+      <span class="badge badge-neutral">${escapeHtml(formatTokenBadge(res))}</span>
+    `;
+    if (!res.success) {
+      errBanner.textContent = res.error || "Execution failed.";
+      errBanner.classList.remove("hidden");
+      document.getElementById("pgResponseOutput").textContent = "No response received.";
+      return;
+    }
+    document.getElementById("pgResponseOutput").textContent = res.response_text || "";
+    document.getElementById("btnCopyPgResponse").disabled = false;
+    showToast("Prompt executed!", "success");
+  } catch (err) {
+    errBanner.textContent = err.message;
+    errBanner.classList.remove("hidden");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Execute Prompt";
+  }
+}
+
+async function runComparison(executeBoth = false) {
+  if (!state.activeProjectId) {
+    showToast("Select a project first.", "error");
+    return;
+  }
+  const orig = document.getElementById("cmpOriginalPrompt").value.trim();
+  const opt = document.getElementById("cmpOptimizedPrompt").value.trim();
+  const confirmSend = document.getElementById("cmpConfirmSend").checked;
+  const errBanner = document.getElementById("cmpErrorBanner");
+  errBanner.classList.add("hidden");
+
+  if (!orig || !opt) {
+    showToast("Both Original and Optimized prompts are required.", "error");
+    return;
+  }
+  if (executeBoth && !confirmSend) {
+    errBanner.textContent = "Please check the confirmation box before executing both prompts on Gemini.";
+    errBanner.classList.remove("hidden");
+    return;
+  }
+
+  const btn = executeBoth ? document.getElementById("btnCompareExecuteBoth") : document.getElementById("btnCompareScoresOnly");
+  const oldLabel = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = executeBoth ? "Executing Both..." : "Comparing...";
+
+  try {
+    const data = await api("/api/prompts/compare", {
+      method: "POST",
+      body: JSON.stringify({
+        project_id: state.activeProjectId,
+        task_type: document.getElementById("wbTaskType").value,
+        task_description: document.getElementById("wbDescription").value.trim() || orig,
+        original_prompt: orig,
+        optimized_prompt: opt,
+        supplementary_input: document.getElementById("wbSupplementary").value,
+        execute_both: executeBoth,
+        temperature: 0.2,
+        confirm_send: confirmSend,
+      }),
+    });
+
+    document.getElementById("cmpResultsArea").classList.remove("hidden");
+    document.getElementById("cmpOrigScoreBadge").textContent = `Before: ${data.original_evaluation.overall_score}/100`;
+    document.getElementById("cmpOptScoreBadge").textContent = `After: ${data.optimized_evaluation.overall_score}/100`;
+
+    const dims = [
+      ["Clarity (25%)", data.original_evaluation.clarity.score, data.optimized_evaluation.clarity.score],
+      ["Context Completeness (25%)", data.original_evaluation.context_completeness.score, data.optimized_evaluation.context_completeness.score],
+      ["Task Specificity (20%)", data.original_evaluation.task_specificity.score, data.optimized_evaluation.task_specificity.score],
+      ["Constraint Definition (15%)", data.original_evaluation.constraint_definition.score, data.optimized_evaluation.constraint_definition.score],
+      ["Output Specification (15%)", data.original_evaluation.output_specification.score, data.optimized_evaluation.output_specification.score],
+    ];
+    document.getElementById("cmpBarsContainer").innerHTML = dims
+      .map(
+        ([label, b, a]) => `
+        <div class="cmp-bar-row">
+          <span>${escapeHtml(label)}</span>
+          <div class="cmp-dual-bars">
+            <div class="progress-bar"><div class="progress-fill bar-before" style="width:${b}%"></div></div>
+            <div class="progress-bar"><div class="progress-fill bar-after" style="width:${a}%"></div></div>
+          </div>
+          <span>${b} → <strong>${a}</strong></span>
+        </div>
+      `
+      )
+      .join("");
+
+    const sumBox = document.getElementById("cmpSummaryBox");
+    if (data.summary_improvements?.length) {
+      sumBox.classList.remove("hidden");
+      sumBox.innerHTML = `<strong>Structural Improvements:</strong> ${escapeHtml(data.summary_improvements.join(" | "))}`;
+    } else {
+      sumBox.classList.add("hidden");
+    }
+
+    const execGrid = document.getElementById("cmpExecutionsGrid");
+    if (executeBoth && data.original_execution && data.optimized_execution) {
+      execGrid.classList.remove("hidden");
+      document.getElementById("cmpOrigExecMeta").textContent =
+        `${data.original_execution.execution_time_ms} ms | ${formatTokenBadge(data.original_execution)}`;
+      document.getElementById("cmpOptExecMeta").textContent =
+        `${data.optimized_execution.execution_time_ms} ms | ${formatTokenBadge(data.optimized_execution)}`;
+      document.getElementById("cmpOrigResponse").textContent =
+        data.original_execution.success ? data.original_execution.response_text : (data.original_execution.error || "Failed");
+      document.getElementById("cmpOptResponse").textContent =
+        data.optimized_execution.success ? data.optimized_execution.response_text : (data.optimized_execution.error || "Failed");
+    } else {
+      execGrid.classList.add("hidden");
+    }
+    showToast("Comparison ready!", "success");
+  } catch (err) {
+    errBanner.textContent = err.message;
+    errBanner.classList.remove("hidden");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = oldLabel;
+  }
+}
+
 // --- Event Listeners ---
 
 document.addEventListener("DOMContentLoaded", async () => {
@@ -827,6 +1089,432 @@ document.addEventListener("DOMContentLoaded", async () => {
   document.getElementById("btnRefreshHistory").addEventListener("click", loadHistory);
   document.getElementById("btnRunDiff").addEventListener("click", runVersionDiff);
 
+  document.getElementById("btnDetectTask").addEventListener("click", detectTaskStage);
+  document.getElementById("btnRecommendTechniques").addEventListener("click", recommendTechniques);
+  document.getElementById("techFewShotCheck").addEventListener("change", (e) => {
+    document.getElementById("wbFewShotBox").classList.toggle("hidden", !e.target.checked);
+    if (e.target.checked && document.querySelectorAll(".fewshot-item").length === 0) {
+      addFewShotRow();
+    }
+  });
+  document.getElementById("btnAddFewShot").addEventListener("click", () => addFewShotRow());
+
+  document.getElementById("btnOpenPlayground").addEventListener("click", () => {
+    document.getElementById("pgPromptInput").value = document.getElementById("wbPromptOutput").value;
+    switchTab("playground");
+  });
+  document.getElementById("btnOpenCompare").addEventListener("click", () => {
+    document.getElementById("cmpOriginalPrompt").value = document.getElementById("wbDescription").value.trim();
+    document.getElementById("cmpOptimizedPrompt").value = document.getElementById("wbPromptOutput").value;
+    switchTab("compare");
+  });
+
+  document.getElementById("btnExecutePlayground").addEventListener("click", executePlayground);
+  document.getElementById("btnCopyPgResponse").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(document.getElementById("pgResponseOutput").textContent);
+      showToast("Copied response!", "success");
+    } catch (_) {}
+  });
+  document.getElementById("btnCompareScoresOnly").addEventListener("click", () => runComparison(false));
+  document.getElementById("btnCompareExecuteBoth").addEventListener("click", () => runComparison(true));
+
+  document.getElementById("btnOptimizeCandidates").addEventListener("click", optimizeCandidates);
+  document.getElementById("btnAddCriterion").addEventListener("click", () => addCriterionRow());
+  document.getElementById("btnRunPromptTests").addEventListener("click", runPromptUnitTests);
+  document.getElementById("btnRunClosedLoop").addEventListener("click", runClosedLoop);
+  document.getElementById("btnRunBenchmark").addEventListener("click", runBenchmark);
+
+  // Seed default criteria in Playground
+  addCriterionRow("JWT usage", "required_terms", "jwt, token", true);
+  addCriterionRow("No plaintext passwords", "prohibited_terms", "plaintext password", true);
+  addCriterionRow("Valid Python syntax", "python_syntax", "", false);
+
   await loadHealth();
   await loadProjects();
 });
+
+// --- Validation, Multi-Candidate, Unit Testing, Closed-Loop & Benchmark ---
+
+let lastCandidateMap = {};
+
+async function validateCurrentPrompt(promptText) {
+  if (!state.activeProjectId || !promptText) return;
+  try {
+    const res = await api("/api/prompts/validate", {
+      method: "POST",
+      body: JSON.stringify({
+        project_id: state.activeProjectId,
+        task_type: document.getElementById("wbTaskType").value,
+        task_description: document.getElementById("wbDescription").value.trim() || "Task",
+        prompt_content: promptText,
+        supplementary_input: document.getElementById("wbSupplementary").value,
+      }),
+    });
+    const v = res.validation;
+    const card = document.getElementById("wbValidationCard");
+    const badge = document.getElementById("wbValidationBadge");
+    const body = document.getElementById("wbValidationBody");
+    card.classList.remove("hidden");
+
+    if (!v.is_eligible) {
+      badge.className = "badge badge-warn";
+      badge.textContent = `Rejected (${v.failed_count} mandatory failed)`;
+    } else if (v.needs_user_review) {
+      badge.className = "badge badge-neutral";
+      badge.textContent = `Review (${v.unknown_count} unknown) | ${v.preservation_score}%`;
+    } else {
+      badge.className = "badge badge-ok";
+      badge.textContent = `Eligible | ${v.preservation_score}%`;
+    }
+
+    body.innerHTML = `
+      <table class="versions-table">
+        <thead><tr><th>Requirement</th><th>Category</th><th>Status</th><th>Evidence</th></tr></thead>
+        <tbody>
+          ${v.checks
+            .map(
+              (c) => `
+            <tr>
+              <td>${escapeHtml(c.requirement)}</td>
+              <td>${escapeHtml(c.category)}</td>
+              <td><span class="badge ${c.status === "pass" ? "badge-ok" : c.status === "fail" ? "badge-warn" : "badge-neutral"}">${escapeHtml(c.status.toUpperCase())}</span></td>
+              <td>${escapeHtml(c.evidence)}</td>
+            </tr>
+          `
+            )
+            .join("")}
+        </tbody>
+      </table>
+    `;
+  } catch (_) {}
+}
+
+async function optimizeCandidates() {
+  if (!state.activeProjectId) {
+    showToast("Select a project first.", "error");
+    return;
+  }
+  const desc = document.getElementById("wbDescription").value.trim();
+  if (!desc) {
+    showToast("Enter a task description first.", "error");
+    return;
+  }
+  const btn = document.getElementById("btnOptimizeCandidates");
+  btn.disabled = true;
+  btn.textContent = "Optimizing...";
+
+  try {
+    const includedCategories = state.expectedCategories.filter((c) => !state.excludedCategories.has(c));
+    const data = await api("/api/prompts/optimize-candidates", {
+      method: "POST",
+      body: JSON.stringify({
+        project_id: state.activeProjectId,
+        task_type: document.getElementById("wbTaskType").value,
+        task_description: desc,
+        supplementary_input: document.getElementById("wbSupplementary").value,
+        use_rag: document.getElementById("wbUseRag").checked,
+        rag_limit: parseInt(document.getElementById("wbRagLimit").value || "3", 10),
+        token_budget: parseInt(document.getElementById("wbTokenBudget").value || "900", 10),
+        included_categories: includedCategories,
+        few_shot_examples: getFewShotExamples(),
+      }),
+    });
+
+    const opt = data.optimization;
+    const ctxOpt = data.context_optimization;
+    lastCandidateMap = {};
+    opt.candidates.forEach((c) => {
+      lastCandidateMap[c.candidate_id] = c;
+    });
+
+    const selected = lastCandidateMap[opt.selected_candidate_id];
+    if (selected) {
+      document.getElementById("wbPromptOutput").value = selected.prompt_content;
+      document.getElementById("wbMethodBadge").textContent = `Selected: ${selected.label}`;
+      renderEvaluation(selected.evaluation);
+      await validateCurrentPrompt(selected.prompt_content);
+      setWorkbenchButtonsEnabled(true, false);
+    }
+
+    const candCard = document.getElementById("wbCandidatesCard");
+    candCard.classList.remove("hidden");
+    document.getElementById("wbCandidateExplanation").textContent =
+      `${opt.selection_explanation} ${opt.disclaimer}`;
+
+    document.getElementById("wbCandidatesList").innerHTML = opt.candidates
+      .map((c) => {
+        const isSel = c.candidate_id === opt.selected_candidate_id;
+        return `
+          <div class="candidate-card ${isSel ? "selected-cand" : ""}">
+            <div class="rag-hit-meta">
+              <span>${escapeHtml(c.label)} ${isSel ? "[SELECTED]" : ""} ${!c.is_eligible ? "[REJECTED]" : ""}</span>
+              <span>F=${c.scores.fitness_f} | ~${c.estimated_tokens} tokens</span>
+            </div>
+            <div class="subtitle">
+              Q=${c.scores.quality_q} | R=${c.scores.requirement_r} | C=${c.scores.context_c} | E=${c.scores.efficiency_e}
+              — ${escapeHtml(c.selection_reason)}
+            </div>
+            <div class="ctx-card-actions">
+              <button type="button" class="btn btn-secondary btn-sm" onclick="loadCandidateDraft('${c.candidate_id}')">Load Into Editor</button>
+            </div>
+          </div>
+        `;
+      })
+      .join("");
+
+    // Render Context Budget Inspector
+    const ragCard = document.getElementById("wbRagHitsCard");
+    ragCard.classList.remove("hidden");
+    document.getElementById("wbTokenReductionBadge").textContent =
+      `${ctxOpt.optimized_tokens}/${ctxOpt.full_context_tokens} tokens (${ctxOpt.token_reduction_pct}% reduced)`;
+    document.getElementById("wbRagNotices").textContent =
+      `${ctxOpt.score_disclaimer} ${ctxOpt.untrusted_data_notice}`;
+
+    const incHtml = (ctxOpt.included_items || [])
+      .map((i) => `<div class="rag-hit-card"><div class="rag-hit-meta"><span>[INCLUDED] ${escapeHtml(i.source)}</span><span>${i.tokens} tok | rank=${i.ranking_score}</span></div><div class="subtitle">${escapeHtml(i.preview)}...</div></div>`)
+      .join("");
+    const excHtml = (ctxOpt.excluded_items || [])
+      .map((i) => `<div class="rag-hit-card"><div class="rag-hit-meta"><span>[EXCLUDED: ${escapeHtml(i.reason)}] ${escapeHtml(i.source)}</span><span>${i.tokens} tok</span></div></div>`)
+      .join("");
+    document.getElementById("wbRagHitsList").innerHTML = incHtml + excHtml || `<p class="empty-state">No context items.</p>`;
+
+    showToast("Evaluated 3 prompt candidates!", "success");
+  } catch (err) {
+    showToast(err.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Optimize 3 Candidates";
+  }
+}
+
+window.loadCandidateDraft = async (cid) => {
+  const c = lastCandidateMap[cid];
+  if (!c) return;
+  document.getElementById("wbPromptOutput").value = c.prompt_content;
+  document.getElementById("wbMethodBadge").textContent = c.label;
+  renderEvaluation(c.evaluation);
+  await validateCurrentPrompt(c.prompt_content);
+};
+
+function addCriterionRow(name = "", vType = "required_terms", target = "", mandatory = true) {
+  const list = document.getElementById("pgCriteriaList");
+  const row = document.createElement("div");
+  row.className = "criteria-row";
+  row.innerHTML = `
+    <input type="text" class="text-input cr-name" placeholder="Criterion name" value="${escapeHtml(name)}" />
+    <select class="select-input cr-type">
+      <option value="required_terms" ${vType === "required_terms" ? "selected" : ""}>required_terms</option>
+      <option value="prohibited_terms" ${vType === "prohibited_terms" ? "selected" : ""}>prohibited_terms</option>
+      <option value="regex" ${vType === "regex" ? "selected" : ""}>regex</option>
+      <option value="required_sections" ${vType === "required_sections" ? "selected" : ""}>required_sections</option>
+      <option value="json_valid" ${vType === "json_valid" ? "selected" : ""}>json_valid</option>
+      <option value="json_schema" ${vType === "json_schema" ? "selected" : ""}>json_schema</option>
+      <option value="python_syntax" ${vType === "python_syntax" ? "selected" : ""}>python_syntax</option>
+      <option value="llm_semantic" ${vType === "llm_semantic" ? "selected" : ""}>llm_semantic</option>
+    </select>
+    <input type="text" class="text-input cr-target" placeholder="Comma-separated terms, regex, or JSON keys" value="${escapeHtml(target)}" />
+    <label class="checkbox-label"><input type="checkbox" class="cr-mandatory" ${mandatory ? "checked" : ""} /><span>Mand.</span></label>
+    <button type="button" class="btn btn-secondary btn-sm" onclick="this.parentElement.remove()">X</button>
+  `;
+  list.appendChild(row);
+}
+
+function getCriteriaFromUI() {
+  return Array.from(document.querySelectorAll(".criteria-row"))
+    .map((r) => ({
+      name: r.querySelector(".cr-name").value.trim() || "Criterion",
+      validator_type: r.querySelector(".cr-type").value,
+      target: r.querySelector(".cr-target").value.trim(),
+      mandatory: r.querySelector(".cr-mandatory").checked,
+    }))
+    .filter((c) => c.name);
+}
+
+async function runPromptUnitTests() {
+  const respText = document.getElementById("pgResponseOutput").textContent;
+  const criteria = getCriteriaFromUI();
+  if (!criteria.length) {
+    showToast("Add at least one acceptance criterion.", "error");
+    return;
+  }
+  const hasSemantic = criteria.some((c) => c.validator_type === "llm_semantic");
+  const data = await api("/api/playground/test", {
+    method: "POST",
+    body: JSON.stringify({ response_text: respText, criteria, use_llm_semantic: hasSemantic }),
+  });
+  const tr = data.test_result;
+  const box = document.getElementById("pgTestResultsBox");
+  box.classList.remove("hidden");
+  box.innerHTML = `
+    <div class="result-banner">
+      Satisfaction: <strong>${tr.satisfaction_rate}%</strong> (${tr.passed} pass / ${tr.failed} fail / ${tr.unverifiable} unverifiable)
+      — ${escapeHtml(tr.structural_vs_semantic_note)}
+    </div>
+    <table class="versions-table">
+      <thead><tr><th>Criterion</th><th>Kind</th><th>Status</th><th>Evidence</th></tr></thead>
+      <tbody>
+        ${tr.results
+          .map(
+            (r) => `
+          <tr>
+            <td>${escapeHtml(r.name)}</td>
+            <td>${escapeHtml(r.check_kind)}</td>
+            <td><span class="badge ${r.status === "pass" ? "badge-ok" : r.status === "fail" ? "badge-warn" : "badge-neutral"}">${escapeHtml(r.status.toUpperCase())}</span></td>
+            <td>${escapeHtml(r.evidence)}</td>
+          </tr>
+        `
+          )
+          .join("")}
+      </tbody>
+    </table>
+  `;
+}
+
+async function runClosedLoop() {
+  if (!state.activeProjectId) {
+    showToast("Select a project first.", "error");
+    return;
+  }
+  const initialPrompt = document.getElementById("pgPromptInput").value.trim();
+  const confirmSend = document.getElementById("pgConfirmSend").checked;
+  const errBanner = document.getElementById("pgErrorBanner");
+  errBanner.classList.add("hidden");
+
+  if (!initialPrompt) {
+    showToast("Enter a prompt in Playground first.", "error");
+    return;
+  }
+  if (!confirmSend) {
+    errBanner.textContent = "Please check the authorization box before running closed-loop optimization.";
+    errBanner.classList.remove("hidden");
+    return;
+  }
+
+  const btn = document.getElementById("btnRunClosedLoop");
+  btn.disabled = true;
+  btn.textContent = "Running Loop...";
+  try {
+    const data = await api("/api/prompts/closed-loop", {
+      method: "POST",
+      body: JSON.stringify({
+        project_id: state.activeProjectId,
+        title: document.getElementById("wbTitle").value.trim() || "Closed-Loop Optimization",
+        task_type: document.getElementById("wbTaskType").value,
+        task_description: document.getElementById("wbDescription").value.trim() || initialPrompt.slice(0, 120),
+        initial_prompt: initialPrompt,
+        criteria: getCriteriaFromUI(),
+        max_iterations: 2,
+        confirm_send: true,
+        save_versions: true,
+      }),
+    });
+    const cl = data.closed_loop;
+    document.getElementById("pgClosedLoopCard").classList.remove("hidden");
+    document.getElementById("pgClosedLoopStopBadge").textContent = `Best: Iter ${cl.best_iteration} | ${cl.total_api_calls} API calls`;
+    document.getElementById("pgClosedLoopNote").textContent = `${cl.stop_reason} — ${cl.process_note}`;
+    document.getElementById("pgClosedLoopTimeline").innerHTML = cl.iterations
+      .map(
+        (it) => `
+        <div class="rag-hit-card">
+          <div class="rag-hit-meta">
+            <span>Iteration ${it.iteration} ${it.version_number ? `(Saved v${it.version_number})` : ""}</span>
+            <span>Q=${it.quality_evaluation.overall_score} | Tests=${it.test_result.satisfaction_rate}% (${it.test_result.passed}/${it.test_result.total})</span>
+          </div>
+          <div class="subtitle">${it.refinement_feedback.length ? "Failures fed back: " + escapeHtml(it.refinement_feedback.join("; ")) : "No failed criteria."}</div>
+        </div>
+      `
+      )
+      .join("");
+    document.getElementById("pgPromptInput").value = cl.best_prompt_content;
+    showToast("Closed-loop optimization finished!", "success");
+  } catch (err) {
+    errBanner.textContent = err.message;
+    errBanner.classList.remove("hidden");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Closed-Loop Improve (Max 2 Iter)";
+  }
+}
+
+async function runBenchmark() {
+  if (!state.activeProjectId) {
+    showToast("Select or load a demo project first.", "error");
+    return;
+  }
+  const split = document.getElementById("bmSplitSelect").value;
+  const executeLive = document.getElementById("bmExecuteLive").checked;
+  const confirmSend = document.getElementById("bmConfirmSend").checked;
+  const errBanner = document.getElementById("bmErrorBanner");
+  errBanner.classList.add("hidden");
+
+  if (executeLive && !confirmSend) {
+    errBanner.textContent = "Please check 'Confirm external API calls' for live Gemini benchmarking.";
+    errBanner.classList.remove("hidden");
+    return;
+  }
+
+  const btn = document.getElementById("btnRunBenchmark");
+  btn.disabled = true;
+  btn.textContent = "Running...";
+  try {
+    const data = await api("/api/benchmark/run", {
+      method: "POST",
+      body: JSON.stringify({
+        project_id: state.activeProjectId,
+        split,
+        execute_live: executeLive,
+        confirm_send: confirmSend,
+      }),
+    });
+    const bm = data.benchmark;
+    document.getElementById("bmResultsArea").classList.remove("hidden");
+    document.getElementById("bmSummaryTable").innerHTML = `
+      <table class="versions-table">
+        <thead>
+          <tr>
+            <th>Strategy</th><th>Tasks</th><th>Req. Pres.</th><th>Format Comp.</th>
+            <th>Struct. Q</th><th>Accept. Rate</th><th>Avg In Tok</th><th>API Calls</th><th>Latency</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${bm.summary
+            .map(
+              (s) => `
+            <tr>
+              <td><strong>${escapeHtml(s.strategy)}</strong></td>
+              <td>${s.tasks_evaluated}</td>
+              <td>${s.avg_requirement_preservation}%</td>
+              <td>${s.avg_output_format_compliance}%</td>
+              <td>${s.avg_structural_quality}</td>
+              <td>${s.avg_acceptance_satisfaction !== null ? s.avg_acceptance_satisfaction + "%" : "N/A (offline)"}</td>
+              <td>${s.avg_input_tokens}</td>
+              <td>${s.total_api_calls}</td>
+              <td>${s.avg_latency_ms} ms</td>
+            </tr>
+          `
+            )
+            .join("")}
+        </tbody>
+      </table>
+    `;
+    document.getElementById("bmChartList").innerHTML = bm.summary
+      .map(
+        (s) => `
+        <div class="chart-row">
+          <span>${escapeHtml(s.strategy)}</span>
+          <div class="progress-bar"><div class="progress-fill" style="width:${s.avg_requirement_preservation}%"></div></div>
+          <strong>${s.avg_requirement_preservation}% / Q=${s.avg_structural_quality}</strong>
+        </div>
+      `
+      )
+      .join("");
+    showToast(`Benchmark complete (${bm.total_tasks} tasks)`, "success");
+  } catch (err) {
+    errBanner.textContent = err.message;
+    errBanner.classList.remove("hidden");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Run Benchmark";
+  }
+}

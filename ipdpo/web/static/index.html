@@ -35,6 +35,9 @@
           <button class="nav-item" data-tab="context">03 Context</button>
           <button class="nav-item" data-tab="rag">04 RAG Index</button>
           <button class="nav-item" data-tab="history">05 History</button>
+          <button class="nav-item" data-tab="playground">06 Playground</button>
+          <button class="nav-item" data-tab="compare">07 Compare</button>
+          <button class="nav-item" data-tab="benchmark">08 Benchmark</button>
         </nav>
 
         <div class="topbar-controls">
@@ -134,7 +137,20 @@
           <!-- Left: Inputs -->
           <div class="card workbench-inputs">
             <div class="form-group">
-              <label for="wbTaskType">Development Stage</label>
+              <label for="wbDescription">Task Description</label>
+              <textarea id="wbDescription" class="textarea-input" rows="4" placeholder="e.g., Create a login API. (or Fix the JWT expiration bug)"></textarea>
+              <div class="detect-row">
+                <button type="button" id="btnDetectTask" class="btn btn-secondary btn-sm">Auto-Detect Stage</button>
+                <label class="checkbox-label small-check">
+                  <input type="checkbox" id="wbDetectGemini" />
+                  <span>Gemini fallback if ambiguous</span>
+                </label>
+              </div>
+              <div id="wbDetectIndicator" class="detect-indicator hidden"></div>
+            </div>
+
+            <div class="form-group">
+              <label for="wbTaskType">Development Stage <small class="muted">(auto-detected or manual override)</small></label>
               <select id="wbTaskType" class="select-input full-width">
                 <option value="requirements_analysis">Requirements Analysis</option>
                 <option value="system_architecture">System Architecture</option>
@@ -145,6 +161,31 @@
                 <option value="documentation">Documentation</option>
                 <option value="code_review">Code Review</option>
               </select>
+            </div>
+
+            <div class="relevance-box">
+              <div class="relevance-header">
+                <span>Prompt Engineering Techniques</span>
+                <button type="button" id="btnRecommendTechniques" class="btn-link">Auto-Recommend</button>
+              </div>
+              <div class="technique-grid">
+                <label class="checkbox-label"><input type="checkbox" class="tech-check" value="role_based" checked /><span>Role-Based</span></label>
+                <label class="checkbox-label"><input type="checkbox" class="tech-check" value="zero_shot" checked /><span>Zero-Shot</span></label>
+                <label class="checkbox-label"><input type="checkbox" class="tech-check" value="few_shot" id="techFewShotCheck" /><span>Few-Shot</span></label>
+                <label class="checkbox-label"><input type="checkbox" class="tech-check" value="structured" checked /><span>Structured</span></label>
+                <label class="checkbox-label"><input type="checkbox" class="tech-check" value="task_decomposition" /><span>Task Decomposition</span></label>
+                <label class="checkbox-label"><input type="checkbox" class="tech-check" value="context_augmented" /><span>Context-Augmented</span></label>
+                <label class="checkbox-label"><input type="checkbox" class="tech-check" value="prompt_chaining" /><span>Prompt Chaining</span></label>
+                <label class="checkbox-label"><input type="checkbox" class="tech-check" value="critique_refinement" /><span>Critique Refinement</span></label>
+              </div>
+              <div id="wbTechniqueReason" class="tech-reason hidden"></div>
+              <div id="wbFewShotBox" class="fewshot-box hidden">
+                <div class="relevance-header">
+                  <span>Few-Shot Examples</span>
+                  <button type="button" id="btnAddFewShot" class="btn-link">+ Add Example</button>
+                </div>
+                <div id="wbFewShotList"></div>
+              </div>
             </div>
 
             <div class="relevance-box">
@@ -162,12 +203,7 @@
 
             <div class="form-group">
               <label for="wbTitle">Session Title</label>
-              <input type="text" id="wbTitle" class="text-input" placeholder="e.g., Monochromatic Navbar Alignment" />
-            </div>
-
-            <div class="form-group">
-              <label for="wbDescription">Task Description</label>
-              <textarea id="wbDescription" class="textarea-input" rows="4" placeholder="Describe the concrete engineering task, target component, or defect..."></textarea>
+              <input type="text" id="wbTitle" class="text-input" placeholder="e.g., ShopSphere Login API" />
             </div>
 
             <div class="form-group">
@@ -183,10 +219,15 @@
               <div class="rag-topk">
                 <label for="wbRagLimit">Top-K</label>
                 <input type="number" id="wbRagLimit" min="1" max="10" value="3" class="number-input" />
+                <label for="wbTokenBudget">Budget</label>
+                <input type="number" id="wbTokenBudget" min="200" max="4000" step="100" value="900" class="number-input" />
               </div>
             </div>
 
-            <button id="btnGeneratePrompt" class="btn btn-primary full-width">Generate &amp; Evaluate</button>
+            <div class="draft-actions">
+              <button id="btnGeneratePrompt" class="btn btn-primary">Generate &amp; Evaluate</button>
+              <button id="btnOptimizeCandidates" class="btn btn-secondary">Optimize 3 Candidates</button>
+            </div>
           </div>
 
           <!-- Right: Output & Evaluation -->
@@ -230,6 +271,8 @@
               <div class="draft-footer">
                 <div class="save-controls">
                   <button id="btnSaveVersion" class="btn btn-primary" disabled>Approve &amp; Save Version</button>
+                  <button id="btnOpenPlayground" class="btn btn-secondary btn-sm" disabled>Open in Playground</button>
+                  <button id="btnOpenCompare" class="btn btn-secondary btn-sm" disabled>Compare Before/After</button>
                 </div>
                 <div class="export-controls">
                   <button class="btn btn-secondary btn-sm export-btn" data-fmt="md" disabled>.MD</button>
@@ -239,8 +282,33 @@
               </div>
             </div>
 
+            <div id="wbAnalysisCard" class="card hidden">
+              <h3>Gemini Prompt Analysis &amp; Refinement Notes</h3>
+              <div id="wbAnalysisBody" class="analysis-body"></div>
+            </div>
+
+            <div id="wbValidationCard" class="card hidden">
+              <div class="draft-header">
+                <h3>Requirement Validation Report</h3>
+                <span id="wbValidationBadge" class="badge badge-ok">--</span>
+              </div>
+              <div id="wbValidationBody"></div>
+            </div>
+
+            <div id="wbCandidatesCard" class="card hidden">
+              <div class="draft-header">
+                <h3>Multi-Candidate Optimization (F = 0.35Q + 0.30R + 0.20C + 0.15E)</h3>
+              </div>
+              <p id="wbCandidateExplanation" class="eval-disclaimer"></p>
+              <div id="wbCandidatesList" class="rag-hits-list"></div>
+            </div>
+
             <div id="wbRagHitsCard" class="card hidden">
-              <h3>Retrieved RAG Snippets</h3>
+              <div class="draft-header">
+                <h3>RAG &amp; Context Budget Inspector</h3>
+                <span id="wbTokenReductionBadge" class="badge badge-neutral">0% reduced</span>
+              </div>
+              <p id="wbRagNotices" class="eval-disclaimer"></p>
               <div id="wbRagHitsList" class="rag-hits-list"></div>
             </div>
           </div>
@@ -341,6 +409,191 @@
             </div>
             <div id="historyVersionsTable"></div>
             <pre id="historyDiffViewer" class="diff-viewer hidden"></pre>
+          </div>
+        </div>
+      </section>
+      <!-- 06. PROMPT PLAYGROUND -->
+      <section id="tab-playground" class="tab-panel">
+        <div class="section-header">
+          <div>
+            <h1>PROMPT PLAYGROUND</h1>
+            <p class="subtitle">Execute generated or edited prompts against Google Gemini and inspect actual responses, latency, and token usage.</p>
+          </div>
+        </div>
+
+        <div class="two-col-grid">
+          <div class="card">
+            <div class="draft-header">
+              <h3>Executable Prompt</h3>
+              <div class="rag-topk">
+                <label for="pgTemp">Temp</label>
+                <input type="number" id="pgTemp" min="0" max="1" step="0.1" value="0.2" class="number-input" />
+              </div>
+            </div>
+            <textarea id="pgPromptInput" class="textarea-input code-font prompt-editor" rows="16" placeholder="Paste any prompt or click 'Open in Playground' from Workbench..."></textarea>
+            <div class="consent-box">
+              <label class="checkbox-label">
+                <input type="checkbox" id="pgConfirmSend" />
+                <span>I confirm transmitting this prompt (and any included project context) to Google Gemini. Generated code is never auto-executed.</span>
+              </label>
+            </div>
+            <div class="draft-actions">
+              <button id="btnExecutePlayground" class="btn btn-primary">Execute Prompt</button>
+              <button id="btnRunClosedLoop" class="btn btn-secondary">Closed-Loop Improve (Max 2 Iter)</button>
+            </div>
+            <div id="pgErrorBanner" class="result-banner hidden"></div>
+          </div>
+
+          <div class="card">
+            <div class="draft-header">
+              <h3>Model Response</h3>
+              <button id="btnCopyPgResponse" class="btn btn-secondary btn-sm" disabled>Copy Response</button>
+            </div>
+            <div class="playground-meta" id="pgMetaBar">
+              <span class="badge badge-neutral">Model: --</span>
+              <span class="badge badge-neutral">Latency: --</span>
+              <span class="badge badge-neutral">Tokens: --</span>
+            </div>
+            <pre id="pgResponseOutput" class="response-viewer">Execute a prompt to view the Gemini response here.</pre>
+          </div>
+        </div>
+
+        <!-- Prompt Unit Test Suite -->
+        <div class="card">
+          <div class="draft-header">
+            <div>
+              <h3>Prompt Unit Testing &amp; Acceptance Criteria</h3>
+              <p class="eval-disclaimer">Deterministic structural/syntax checks (AST parse only, never executed) + optional LLM semantic check.</p>
+            </div>
+            <div class="draft-actions">
+              <button type="button" id="btnAddCriterion" class="btn btn-secondary btn-sm">+ Add Criterion</button>
+              <button type="button" id="btnRunPromptTests" class="btn btn-primary btn-sm">Run Unit Tests</button>
+            </div>
+          </div>
+          <div id="pgCriteriaList" class="criteria-list"></div>
+          <div id="pgTestResultsBox" class="hidden"></div>
+        </div>
+
+        <!-- Closed-Loop Timeline -->
+        <div id="pgClosedLoopCard" class="card hidden">
+          <div class="draft-header">
+            <h3>Closed-Loop Optimization Timeline</h3>
+            <span id="pgClosedLoopStopBadge" class="badge badge-ok">--</span>
+          </div>
+          <p id="pgClosedLoopNote" class="eval-disclaimer"></p>
+          <div id="pgClosedLoopTimeline" class="rag-hits-list"></div>
+        </div>
+      </section>
+
+      <!-- 07. BEFORE VS. AFTER COMPARISON -->
+      <section id="tab-compare" class="tab-panel">
+        <div class="section-header">
+          <div>
+            <h1>BEFORE VS. AFTER COMPARISON</h1>
+            <p class="subtitle">Compare a raw user prompt against the optimized prompt across structural rubric scores and live Gemini execution.</p>
+          </div>
+        </div>
+
+        <div class="two-col-grid">
+          <div class="card">
+            <h3>Original (Before) Prompt</h3>
+            <textarea id="cmpOriginalPrompt" class="textarea-input code-font" rows="10" placeholder="e.g., Create a login API."></textarea>
+          </div>
+          <div class="card">
+            <h3>Optimized (After) Prompt</h3>
+            <textarea id="cmpOptimizedPrompt" class="textarea-input code-font" rows="10" placeholder="Generate a prompt in Workbench or paste your optimized prompt here..."></textarea>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="draft-header">
+            <label class="checkbox-label">
+              <input type="checkbox" id="cmpConfirmSend" />
+              <span>Confirm sending both prompts to Gemini using identical model &amp; temperature (0.2) for fair response comparison.</span>
+            </label>
+            <div class="draft-actions">
+              <button id="btnCompareScoresOnly" class="btn btn-secondary">Compare Structural Scores</button>
+              <button id="btnCompareExecuteBoth" class="btn btn-primary">Execute Both &amp; Compare</button>
+            </div>
+          </div>
+          <div id="cmpErrorBanner" class="result-banner hidden"></div>
+        </div>
+
+        <div id="cmpResultsArea" class="hidden">
+          <div class="card">
+            <div class="eval-header">
+              <div>
+                <h3>Structural Prompt Quality Comparison (Heuristic Rubric)</h3>
+                <p class="eval-disclaimer">Structural prompt completeness only — kept strictly separate from actual AI response quality.</p>
+              </div>
+              <div class="cmp-score-badges">
+                <span class="badge badge-neutral" id="cmpOrigScoreBadge">Before: --</span>
+                <span class="badge badge-ok" id="cmpOptScoreBadge">After: --</span>
+              </div>
+            </div>
+            <div id="cmpBarsContainer" class="dimensions-grid"></div>
+            <div id="cmpSummaryBox" class="recommendations-box hidden"></div>
+          </div>
+
+          <div id="cmpExecutionsGrid" class="two-col-grid hidden">
+            <div class="card">
+              <div class="draft-header">
+                <h3>Original Prompt — Gemini Response</h3>
+                <span class="badge badge-neutral" id="cmpOrigExecMeta">--</span>
+              </div>
+              <pre id="cmpOrigResponse" class="response-viewer"></pre>
+            </div>
+            <div class="card">
+              <div class="draft-header">
+                <h3>Optimized Prompt — Gemini Response</h3>
+                <span class="badge badge-ok" id="cmpOptExecMeta">--</span>
+              </div>
+              <pre id="cmpOptResponse" class="response-viewer"></pre>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 08. COMPARATIVE BENCHMARK -->
+      <section id="tab-benchmark" class="tab-panel">
+        <div class="section-header">
+          <div>
+            <h1>COMPARATIVE BENCHMARK</h1>
+            <p class="subtitle">Evaluate 5 prompting strategies across 12 software engineering tasks (8 tuning + 4 held-out).</p>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="draft-header">
+            <div class="project-bar-left">
+              <label for="bmSplitSelect" class="mono-label">SPLIT</label>
+              <select id="bmSplitSelect" class="select-input">
+                <option value="all">All 12 Tasks</option>
+                <option value="tuning">Tuning Split (8)</option>
+                <option value="held_out">Held-Out Split (4)</option>
+              </select>
+              <label class="checkbox-label">
+                <input type="checkbox" id="bmExecuteLive" />
+                <span>Execute Live on Gemini (slower, measures actual responses)</span>
+              </label>
+              <label class="checkbox-label">
+                <input type="checkbox" id="bmConfirmSend" />
+                <span>Confirm external API calls</span>
+              </label>
+            </div>
+            <button id="btnRunBenchmark" class="btn btn-primary">Run Benchmark</button>
+          </div>
+          <div id="bmErrorBanner" class="result-banner hidden"></div>
+        </div>
+
+        <div id="bmResultsArea" class="hidden">
+          <div class="card">
+            <h3>Strategy Comparison Table</h3>
+            <div id="bmSummaryTable"></div>
+          </div>
+          <div class="card">
+            <h3>Requirement Preservation &amp; Structural Quality Chart</h3>
+            <div id="bmChartList" class="chart-list"></div>
           </div>
         </div>
       </section>

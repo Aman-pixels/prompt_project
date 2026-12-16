@@ -1,0 +1,46 @@
+{% if 'zero_shot' in techniques and 'few_shot' not in techniques %}
+# Instruction Mode (Zero-Shot)
+Execute the task directly using the provided project context and constraints without relying on external examples. State any assumptions explicitly before delivering the solution.
+{% endif %}
+{% if 'structured' in techniques %}
+# Structured Output Contract
+Organize your response into clearly labeled Markdown sections with explicit types, schemas, or step numbers so every deliverable is verifiable.
+{% endif %}
+{% if 'context_augmented' in techniques %}
+# Context-Augmented Grounding
+Ground all architectural, database, and implementation choices strictly in the supplied Project Context and RAG snippets. Flag any missing context instead of guessing.
+{% endif %}
+{% if 'few_shot' in techniques and few_shot_examples %}
+# Few-Shot Reference Examples
+Use the following examples as format and behavior anchors:
+{% for ex in few_shot_examples %}
+## Example {{ loop.index }}
+**Input:**
+```
+{{ ex.input }}
+```
+**Expected Output:**
+```
+{{ ex.output }}
+```
+{% endfor %}
+{% endif %}
+{% if 'task_decomposition' in techniques %}
+# Task Decomposition & Ordered Deliverables
+Break the objective into the following sequential sub-tasks and verify each before moving to the next:
+1. **Sub-Task 1 — Contracts & Inputs:** Define interfaces, schemas, preconditions, and boundaries aligned with project context.
+2. **Sub-Task 2 — Core Execution:** Implement or analyze the primary logic for "{{ task_description }}" step-by-step.
+3. **Sub-Task 3 — Edge Cases & Verification:** Identify failure modes, security/validation checks, and concrete acceptance criteria.
+{% endif %}
+{% if 'prompt_chaining' in techniques %}
+# Two-Stage Prompt Chain Execution
+Complete this task in two explicit, sequential stages:
+- **Stage 1 (Specification & Plan):** Summarize the interface contracts, security/constraint checklist, and edge cases before writing final artifacts.
+- **Stage 2 (Final Deliverable):** Produce the complete implementation/artifact strictly conforming to Stage 1.
+{% endif %}
+{% if 'critique_refinement' in techniques %}
+# Self-Critique & Verification Pass
+Before finalizing your response, perform an explicit self-critique checking:
+- Does the output violate any project constraint or introduce unauthorized dependencies?
+- Are all edge cases, error paths, and output format requirements satisfied?
+{% endif %}

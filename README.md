@@ -221,3 +221,60 @@ Execute the complete automated test suite covering repositories, templates, rubr
 ```bash
 pytest -v
 ```
+
+---
+
+## 7. Updated Architecture & Academic Demonstration Guide
+
+### 7.1 Updated System Architecture
+
+```text
++-----------------------------------------------------------------------------------+
+|               CAT Web Dashboard (FastAPI + HTML/CSS/JS)  |  Typer + Rich CLI      |
+|  [Overview] [Workbench] [Context] [RAG] [History] [Playground] [Before/After]     |
++-----------------------------------------------------------------------------------+
+                                         |
+                                         v
++-----------------------------------------------------------------------------------+
+|                            Core Application Services                              |
+|  - TaskDetector (keyword classifier + optional Gemini fallback + recommendations) |
+|  - ContextManager (10 categories + relevance matrix)                              |
+|  - PromptEngine (8 Jinja2 templates + Zero/Few-Shot, Role-Based, Decomposition)   |
+|  - QualityEvaluator (Q = 0.25C + 0.25K + 0.20S + 0.15R + 0.15O)                   |
+|  - VersionManager (immutable v1, v2... + unified diff) & ExportManager            |
++-----------------------------------------------------------------------------------+
+                  |                                                |
+                  v                                                v
++---------------------------------------+        +----------------------------------+
+|  Local Persistence & Hybrid RAG       |        |  Google Gemini Adapter (llm/)    |
+|  - SQLite 3 (WAL, 6 tables + FTS5)    |        |  - Structured JSON Refinement    |
+|  - ChromaDB (dense semantic vectors)  |        |  - Playground & Fair Comparison  |
++---------------------------------------+        +----------------------------------+
+```
+
+### 7.2 Academic Demonstration Guide ("Create a login API.")
+
+1. Open **`http://127.0.0.1:8000`** (`python -m ipdpo.main ui`) and click **`Load Demo`** to seed **ShopSphere E-Commerce Platform** (10 structured context categories).
+2. Open **`02 Workbench`**, enter **`"Create a login API."`** in **Task Description**, and click **`Auto-Detect Stage`** → detects `code_generation`.
+3. Observe the **Context Matrix** auto-selecting relevant e-commerce context (`technology_stack`, `system_architecture`, `database_design`, `constraints`, etc.).
+4. Click **`Auto-Recommend`** under **Prompt Engineering Techniques** → selects `role_based`, `zero_shot`, and `task_decomposition` with explanation. (Optionally toggle `few_shot` and add an example).
+5. Click **`Generate & Evaluate`** → renders structured prompt and shows its 5-dimension heuristic score.
+6. Click **`Refine (Gemini)`** → displays identified weaknesses, suggested improvements, explanation of changes, and updated quality score.
+7. Click **`Approve & Save Version`** to store the immutable version in SQLite.
+8. Click **`Compare Before/After`** → opens **`07 Compare`** with `"Create a login API."` vs. the optimized prompt, check confirmation, and click **`Execute Both & Compare`** to compare structural scores, real Gemini responses, latency, and token usage side-by-side.
+
+---
+
+## 8. Novelty Contributions, Scoring Algorithms & Benchmark
+
+### 8.1 Six Technical Contributions
+
+1. **Prompt Compiler & Requirement Validator ([`requirement_validator.py`](file:///a:/prompt_project/ipdpo/core/requirement_validator.py)):** Compiles a `PromptSpecification` (objective, functional requirements, technology constraints, prohibited actions, deliverables) and validates prompts deterministically for missing requirements, contradictions, unauthorized technology changes, placeholders, and missing output specs, rejecting ineligible candidates.
+2. **Adaptive Prompt Engineering Strategy ([`task_detector.py`](file:///a:/prompt_project/ipdpo/core/task_detector.py), [`_techniques.j2`](file:///a:/prompt_project/ipdpo/templates/_techniques.j2)):** Supports all 8 techniques (`zero_shot`, `few_shot`, `role_based`, `structured`, `task_decomposition`, `context_augmented`, `prompt_chaining` two-stage chains, `critique_refinement`) with automatic recommendation explanations.
+3. **Multi-Candidate Optimization ([`candidate_optimizer.py`](file:///a:/prompt_project/ipdpo/core/candidate_optimizer.py)):** Generates 3 candidates (`Concise Structured`, `Context-Augmented`, `Detailed Task-Decomposition`) and ranks eligible candidates via configurable fitness:
+   $$F = 0.35Q + 0.30R + 0.20C + 0.15E$$
+   where $Q$ = structural quality, $R$ = requirement preservation, $C$ = context relevance, $E$ = token efficiency (normalized $0\text{–}100$).
+4. **Intelligent Context Optimization ([`service.py`](file:///a:/prompt_project/ipdpo/rag/service.py)):** Hybrid FTS5 + ChromaDB ranking, deduplication, secret-file exclusion, configurable token budgets, included/excluded context visualization, and token reduction metrics.
+5. **Prompt Unit Testing & Playground ([`prompt_tester.py`](file:///a:/prompt_project/ipdpo/core/prompt_tester.py)):** Deterministic validators (`required_terms`, `prohibited_terms`, `regex`, `json_valid`, `json_schema`, `required_sections`, AST-only `python_syntax`) + optional `llm_semantic` check with explicit authorization before external transmission.
+6. **Closed-Loop Prompt Improvement ([`closed_loop.py`](file:///a:/prompt_project/ipdpo/core/closed_loop.py)):** Executes `Generate → Execute → Evaluate → Identify Failures → Refine → Re-Execute` (max 2 iterations by default), preserving mandatory requirements and saving immutable versions.
+7. **Comparative Benchmark ([`benchmark.py`](file:///a:/prompt_project/ipdpo/analytics/benchmark.py)):** 12-task suite (8 tuning + 4 held-out) comparing `direct_raw`, `context_matched_baseline`, `direct_gemini_rewrite`, `cat_without_rag`, and `full_cat_optimization` in `08 Benchmark`.
